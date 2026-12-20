@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  ArrowRightLeft,
+  CheckCircle2,
   Download,
   ExternalLink,
   FolderOpen,
@@ -9,10 +11,12 @@ import {
   Power,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react";
 import type {
   AddonId,
   AddonStatusView,
+  AppConfig,
   LoaderMode,
   ProgressEvent,
 } from "../shared/types";
@@ -22,6 +26,7 @@ type AddonsPageProps = {
   loaderMode: LoaderMode;
   progressByAddon: Record<string, ProgressEvent | undefined>;
   onRefresh: (addons: AddonStatusView[]) => void;
+  onConfigChange: (config: AppConfig) => void;
   notify: (kind: "ok" | "warn" | "err", message: string) => void;
 };
 
@@ -30,10 +35,12 @@ export function AddonsPage({
   loaderMode,
   progressByAddon,
   onRefresh,
+  onConfigChange,
   notify,
 }: AddonsPageProps) {
   const [checking, setChecking] = useState(false);
   const [busyId, setBusyId] = useState<AddonId | null>(null);
+  const [migrating, setMigrating] = useState(false);
 
   const handleCheckAll = async () => {
     setChecking(true);
@@ -120,6 +127,29 @@ export function AddonsPage({
     notify(res.ok ? "ok" : "err", res.message);
   };
 
+  const handleCancelInstall = async (addonId: AddonId) => {
+    const canceled = await window.gw2Manager.cancelAddonInstall(addonId);
+    if (canceled) {
+      notify("warn", `Canceling download for ${addonId}...`);
+    }
+  };
+
+  const handleMigrateToNexus = async () => {
+    const confirmed = window.confirm(
+      "Migrate your GW2 DLL layout to Raidcore Nexus mode? Standalone ArcDPS (d3d11.dll) will move to addons/arcdps.dll (with backup), or any other d3d11.dll will move to d3d11_chainload.dll.",
+    );
+    if (!confirmed) return;
+    setMigrating(true);
+    try {
+      const res = await window.gw2Manager.migrateToNexus();
+      onRefresh(res.addons);
+      onConfigChange(res.config);
+      notify(res.ok ? "ok" : "err", res.message);
+    } finally {
+      setMigrating(false);
+    }
+  };
+
   const loaders = addons.filter((a) => a.manifest.category === "loader");
   const plugins = addons.filter((a) => a.manifest.category === "plugin");
   const overlays = addons.filter((a) => a.manifest.category === "overlay");
@@ -166,6 +196,16 @@ export function AddonsPage({
                   {item.updateAvailable && (
                     <span className="badge badge-warn">Update</span>
                   )}
+                  {item.state.checksumVerified &&
+                    item.state.checksumAlgorithm && (
+                      <span
+                        className="badge badge-ok"
+                        title={item.state.checksum ?? undefined}
+                      >
+                        <CheckCircle2 size={10} />{" "}
+                        {item.state.checksumAlgorithm.toUpperCase()}
+                      </span>
+                    )}
                 </div>
               </div>
 
@@ -187,6 +227,9 @@ export function AddonsPage({
                   Latest:{" "}
                   <span className="mono">{item.latestVersion ?? "-"}</span>
                 </span>
+                {item.cachedFromEtag && (
+                  <span className="badge badge-muted">ETag 304</span>
+                )}
               </div>
 
               {item.state.installPath && (
@@ -246,11 +289,17 @@ export function AddonsPage({
                       style={{ width: `${progress.percent}%` }}
                     />
                   </div>
-                  <div
-                    className="card-desc"
-                    style={{ marginTop: 4, fontSize: 11 }}
-                  >
-                    {progress.message}
+                  <div className="row-between" style={{ marginTop: 4 }}>
+                    <div className="card-desc" style={{ fontSize: 11 }}>
+                      {progress.message}
+                    </div>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: "2px 6px", fontSize: 11 }}
+                      onClick={() => void handleCancelInstall(item.manifest.id)}
+                    >
+                      <X size={11} /> Cancel
+                    </button>
                   </div>
                 </div>
               )}
@@ -362,6 +411,16 @@ export function AddonsPage({
           </p>
         </div>
         <div className="header-actions">
+          {loaderMode === "standalone" && (
+            <button
+              className="btn"
+              onClick={() => void handleMigrateToNexus()}
+              disabled={migrating}
+            >
+              <ArrowRightLeft size={14} />
+              {migrating ? "Migrating..." : "Migrate to Nexus"}
+            </button>
+          )}
           <button
             className="btn"
             onClick={() => void handleCheckAll()}

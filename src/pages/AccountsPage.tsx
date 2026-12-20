@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Copy,
   Edit3,
@@ -6,11 +6,13 @@ import {
   Play,
   Plus,
   ShieldCheck,
+  Sliders,
   Trash2,
   X,
 } from "lucide-react";
 import { COMMON_LAUNCH_FLAGS, buildLaunchArgs } from "../shared/launchArgs";
 import type {
+  AccountHealthInfo,
   AccountProfile,
   AccountProvider,
   CreateAccountInput,
@@ -60,6 +62,22 @@ export function AccountsPage({
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [customArg, setCustomArg] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [healthById, setHealthById] = useState<
+    Record<string, AccountHealthInfo | undefined>
+  >({});
+
+  const refreshHealth = async () => {
+    const entries = await window.gw2Manager.getAccountsHealth();
+    const next: Record<string, AccountHealthInfo> = {};
+    for (const item of entries) {
+      next[item.accountId] = item;
+    }
+    setHealthById(next);
+  };
+
+  useEffect(() => {
+    void refreshHealth();
+  }, [accounts]);
 
   const openCreate = () => {
     setForm(EMPTY_FORM);
@@ -167,6 +185,60 @@ export function AccountsPage({
         "err",
         error instanceof Error ? error.message : "Failed importing Local.dat.",
       );
+    }
+  };
+
+  const handleImportGfx = async (account: AccountProfile) => {
+    const filePath = await window.gw2Manager.selectFile({
+      name: "GW2 GFXSettings XML",
+      extensions: ["xml"],
+    });
+    if (!filePath) return;
+    try {
+      await window.gw2Manager.importGfxSettings(account.id, filePath);
+      onAccountsChange(await window.gw2Manager.listAccounts());
+      notify("ok", `Imported GFXSettings.xml for "${account.label}".`);
+    } catch (error) {
+      notify(
+        "err",
+        error instanceof Error
+          ? error.message
+          : "Failed importing GFXSettings.xml.",
+      );
+    }
+  };
+
+  const handleClearGfx = async (account: AccountProfile) => {
+    try {
+      await window.gw2Manager.clearGfxSettings(account.id);
+      onAccountsChange(await window.gw2Manager.listAccounts());
+      notify("ok", `Cleared custom GFXSettings.xml for "${account.label}".`);
+    } catch (error) {
+      notify(
+        "err",
+        error instanceof Error
+          ? error.message
+          : "Failed clearing GFXSettings.xml.",
+      );
+    }
+  };
+
+  const handleCopyDatFrom = async (
+    targetAccount: AccountProfile,
+    sourceAccountId: string,
+  ) => {
+    if (!sourceAccountId) return;
+    const confirmed = window.confirm(
+      `Overwrite "${targetAccount.label}" Local.dat with a copy from the selected account? Saved login credentials in the target Local.dat will be replaced (a backup is kept).`,
+    );
+    if (!confirmed) return;
+    const res = await window.gw2Manager.copyLocalDatTemplate(
+      sourceAccountId,
+      targetAccount.id,
+    );
+    notify(res.ok ? "ok" : "err", res.message);
+    if (res.ok) {
+      onAccountsChange(await window.gw2Manager.listAccounts());
     }
   };
 
@@ -282,11 +354,30 @@ export function AccountsPage({
                 style={{
                   fontSize: 11,
                   color: "var(--text-dim)",
-                  marginBottom: 8,
+                  marginBottom: 6,
                   wordBreak: "break-all",
                 }}
               >
                 Local.dat: {account.localDatPath ?? "Not set"}
+              </div>
+
+              <div className="row-gap" style={{ marginBottom: 8 }}>
+                {healthById[account.id]?.localDat.exists ? (
+                  <span className="badge badge-ok">
+                    .dat ready (
+                    {Math.round(
+                      (healthById[account.id]?.localDat.sizeBytes ?? 0) / 1024,
+                    )}{" "}
+                    KB)
+                  </span>
+                ) : (
+                  <span className="badge badge-warn">.dat missing</span>
+                )}
+                {healthById[account.id]?.gfxSettings.exists ? (
+                  <span className="badge badge-info">Custom GFX XML</span>
+                ) : (
+                  <span className="badge badge-muted">Default GFX</span>
+                )}
               </div>
 
               <div className="row-gap" style={{ marginBottom: 10 }}>
@@ -346,6 +437,47 @@ export function AccountsPage({
                 >
                   <FileUp size={13} /> Import .dat
                 </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => void handleImportGfx(account)}
+                  title="Import a per-account GFXSettings.xml profile"
+                >
+                  <Sliders size={13} /> GFX XML
+                </button>
+                {account.gfxSettingsPath && (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void handleClearGfx(account)}
+                    title="Remove custom GFXSettings.xml and revert to default"
+                  >
+                    <X size={13} /> Clear GFX
+                  </button>
+                )}
+                {accounts.length > 1 && (
+                  <select
+                    className="select"
+                    style={{
+                      width: "auto",
+                      padding: "3px 6px",
+                      fontSize: 11.5,
+                    }}
+                    defaultValue=""
+                    onChange={(e) => {
+                      const sourceId = e.target.value;
+                      e.target.value = "";
+                      void handleCopyDatFrom(account, sourceId);
+                    }}
+                  >
+                    <option value="">Sync .dat from...</option>
+                    {accounts
+                      .filter((other) => other.id !== account.id)
+                      .map((other) => (
+                        <option key={other.id} value={other.id}>
+                          {other.label}
+                        </option>
+                      ))}
+                  </select>
+                )}
                 <button
                   className="btn btn-ghost btn-sm"
                   onClick={() => openEdit(account)}

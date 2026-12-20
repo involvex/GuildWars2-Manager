@@ -4,8 +4,8 @@
 
 - `bun run dev` — start Vite dev server + Electron app
 - `bun run typecheck` — run `bun check`
-- `bun run format` — run `bun fmt`
-- `bun run lint` — run `bun lint`
+- `bun run format` — run `bun fmt src electron vite.config.ts`
+- `bun run lint` — run `bun lint --no-script src electron vite.config.ts`
 - `bun run build` — runs `prebuild` (`typecheck`, `format`, `lint`), then `tsc && vite build && electron-builder`
 - `bun run preview` — preview built renderer
 
@@ -25,7 +25,9 @@
 - `src/shared/ipc.ts` — IPC channel names and `Gw2ManagerApi` bridge contract
 - `src/shared/launchArgs.ts` — pure launch argument builder
 - `src/components/` — shared UI layout and components
-- `src/pages/` — `ClientPage`, `AddonsPage`, `AccountsPage`, `SettingsPage`
+- `electron/services/mutexHelper.ts` — Windows `AN-Mutex-Window-Guild Wars 2` handle parser and Sysinternals `handle64.exe` adapter
+- `electron/services/diagnosticsService.ts` — runtime info, live process status, DLL SHA-256 inspector, exportable diagnostic bundle
+- `src/pages/` — `ClientPage`, `AddonsPage`, `AccountsPage`, `DiagnosticsPage`, `SettingsPage`
 
 ## Conventions
 

@@ -8,11 +8,16 @@ import type {
   RunningProcessInfo,
 } from "../../src/shared/types";
 import { buildLaunchArgs } from "../../src/shared/launchArgs";
-import { accountService, getDefaultGw2LocalDatPath } from "./accountService";
+import {
+  accountService,
+  getDefaultGw2GfxSettingsPath,
+  getDefaultGw2LocalDatPath,
+} from "./accountService";
 import { getAddonManifest } from "./addonCatalog";
 import { configService } from "./configService";
 import { isImageRunning } from "./fsSafety";
 import { logService } from "./logService";
+import { mutexHelper } from "./mutexHelper";
 
 const runningProcesses = new Map<number, RunningProcessInfo>();
 let processListener: (processes: RunningProcessInfo[]) => void = () => {};
@@ -175,9 +180,36 @@ export const launcherService = {
     }
 
     if (alreadyRunning && mode === "shareArchive") {
-      warnings.push(
-        "Another GW2 client is running. Windows mutex release (AN-Mutex-Window-Guild Wars 2) is scheduled for v0.2, so a second client may be blocked if GW2's mutex is still held.",
-      );
+      const mutexStatus = mutexHelper.getStatus();
+      if (mutexStatus.available) {
+        const mutexResult = await mutexHelper.closeGw2Mutex();
+        if (mutexResult.ok) {
+          logService.info("launcher", mutexResult.message);
+        } else {
+          warnings.push(mutexResult.message);
+        }
+      } else {
+        warnings.push(
+          "Another GW2 client is running and handle64.exe is not configured. See Diagnostics to enable automatic AN-Mutex-Window-Guild Wars 2 release.",
+        );
+      }
+    }
+
+    // Stage per-account GFXSettings.xml profile if configured.
+    if (account.gfxSettingsPath && fs.existsSync(account.gfxSettingsPath)) {
+      try {
+        const defaultGfx = getDefaultGw2GfxSettingsPath();
+        fs.mkdirSync(path.dirname(defaultGfx), { recursive: true });
+        fs.copyFileSync(account.gfxSettingsPath, defaultGfx);
+        logService.info(
+          "launcher",
+          `Staged GFXSettings.xml for "${account.label}"`,
+        );
+      } catch (error) {
+        warnings.push(
+          `Could not stage GFXSettings.xml: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     // If an isolated or custom Local.dat is set, warn clearly on normal mode

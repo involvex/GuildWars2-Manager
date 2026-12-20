@@ -3,8 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import type {
+  AccountHealthInfo,
   AccountProfile,
   CreateAccountInput,
+  FileHealthInfo,
   UpdateAccountInput,
 } from "../../src/shared/types";
 import { configService } from "./configService";
@@ -24,6 +26,38 @@ export function getDefaultGw2LocalDatPath(): string {
   return path.join(appData, "Guild Wars 2", "Local.dat");
 }
 
+export function getDefaultGw2GfxSettingsPath(): string {
+  const appData = process.env["APPDATA"] ?? app.getPath("appData");
+  return path.join(appData, "Guild Wars 2", "GFXSettings.Gw2-64.exe.xml");
+}
+
+function getFileHealth(filePath: string | null): FileHealthInfo {
+  if (!filePath || !fs.existsSync(filePath)) {
+    return {
+      exists: false,
+      path: filePath,
+      sizeBytes: 0,
+      modifiedAt: null,
+    };
+  }
+  try {
+    const stat = fs.statSync(filePath);
+    return {
+      exists: true,
+      path: filePath,
+      sizeBytes: stat.size,
+      modifiedAt: stat.mtime.toISOString(),
+    };
+  } catch {
+    return {
+      exists: false,
+      path: filePath,
+      sizeBytes: 0,
+      modifiedAt: null,
+    };
+  }
+}
+
 export const accountService = {
   list(): AccountProfile[] {
     return configService.load().accounts;
@@ -33,6 +67,14 @@ export const accountService = {
     return (
       configService.load().accounts.find((a) => a.id === accountId) ?? null
     );
+  },
+
+  getHealthAll(): AccountHealthInfo[] {
+    return this.list().map((account) => ({
+      accountId: account.id,
+      localDat: getFileHealth(account.localDatPath),
+      gfxSettings: getFileHealth(account.gfxSettingsPath),
+    }));
   },
 
   create(input: CreateAccountInput): AccountProfile {
@@ -166,6 +208,87 @@ export const accountService = {
       localDatMode: "isolated",
       localDatPath: destPath,
     });
+  },
+
+  importGfxSettings(accountId: string, sourcePath: string): AccountProfile {
+    if (!fs.existsSync(sourcePath)) {
+      throw new Error(`Source GFXSettings XML does not exist: ${sourcePath}`);
+    }
+    const account = this.getById(accountId);
+    if (!account) {
+      throw new Error(`Account not found: ${accountId}`);
+    }
+    const accountDir = getAccountDir(accountId);
+    fs.mkdirSync(accountDir, { recursive: true });
+    const destPath = path.join(accountDir, "GFXSettings.xml");
+    fs.copyFileSync(sourcePath, destPath);
+
+    logService.info(
+      "accounts",
+      `Imported GFXSettings.xml for "${account.label}" from ${sourcePath}`,
+    );
+    return this.update({
+      id: accountId,
+      gfxSettingsPath: destPath,
+    });
+  },
+
+  clearGfxSettings(accountId: string): AccountProfile {
+    const account = this.getById(accountId);
+    if (!account) {
+      throw new Error(`Account not found: ${accountId}`);
+    }
+    if (account.gfxSettingsPath) {
+      const accountDir = getAccountDir(accountId);
+      if (
+        isPathInside(accountDir, account.gfxSettingsPath) &&
+        fs.existsSync(account.gfxSettingsPath)
+      ) {
+        fs.unlinkSync(account.gfxSettingsPath);
+      }
+    }
+    return this.update({
+      id: accountId,
+      gfxSettingsPath: null,
+    });
+  },
+
+  copyLocalDatTemplate(
+    sourceAccountId: string,
+    targetAccountId: string,
+  ): { ok: boolean; message: string } {
+    const source = this.getById(sourceAccountId);
+    const target = this.getById(targetAccountId);
+    if (!source || !target) {
+      return { ok: false, message: "Source or target account not found." };
+    }
+    if (!source.localDatPath || !fs.existsSync(source.localDatPath)) {
+      return {
+        ok: false,
+        message: `Source account "${source.label}" does not have a Local.dat file yet.`,
+      };
+    }
+
+    const destDir = getAccountDir(target.id);
+    fs.mkdirSync(destDir, { recursive: true });
+    const destPath = path.join(destDir, "Local.dat");
+    if (fs.existsSync(destPath)) {
+      fs.copyFileSync(destPath, `${destPath}.bak-${Date.now()}`);
+    }
+    fs.copyFileSync(source.localDatPath, destPath);
+    this.update({
+      id: target.id,
+      localDatMode: "isolated",
+      localDatPath: destPath,
+    });
+    logService.info(
+      "accounts",
+      `Copied Local.dat template from "${source.label}" to "${target.label}"`,
+    );
+    return {
+      ok: true,
+      message: `Copied Local.dat from "${source.label}" to "${target.label}". Update saved credentials on next normal launch if needed.`,
+    };
   },
 
   markLaunched(accountId: string, mode: "normal" | "shareArchive"): void {

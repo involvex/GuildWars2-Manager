@@ -12,8 +12,10 @@ import { accountService } from "../services/accountService";
 import { addonService } from "../services/addonService";
 import { clientService } from "../services/clientService";
 import { configService } from "../services/configService";
+import { diagnosticsService } from "../services/diagnosticsService";
 import { launcherService } from "../services/launcherService";
 import { logService } from "../services/logService";
+import { mutexHelper } from "../services/mutexHelper";
 
 function openDialog(
   win: BrowserWindow | null,
@@ -117,6 +119,9 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.addonsInstall, (_event, addonId: AddonId) =>
     addonService.install(addonId),
   );
+  ipcMain.handle(IPC_CHANNELS.addonsCancelInstall, (_event, addonId: AddonId) =>
+    addonService.cancelInstall(addonId),
+  );
   ipcMain.handle(
     IPC_CHANNELS.addonsUninstall,
     (_event, addonId: AddonId, keepUserData: boolean) =>
@@ -142,6 +147,9 @@ export function registerIpcHandlers(
       return res.canceled ? null : (res.filePaths[0] ?? null);
     },
   );
+  ipcMain.handle(IPC_CHANNELS.addonsMigrateToNexus, () =>
+    addonService.migrateToNexus(),
+  );
 
   ipcMain.handle(IPC_CHANNELS.accountsList, () => accountService.list());
   ipcMain.handle(
@@ -161,6 +169,23 @@ export function registerIpcHandlers(
     IPC_CHANNELS.accountsImportLocalDat,
     (_event, accountId: string, sourcePath: string) =>
       accountService.importLocalDat(accountId, sourcePath),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsImportGfxSettings,
+    (_event, accountId: string, sourcePath: string) =>
+      accountService.importGfxSettings(accountId, sourcePath),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsClearGfxSettings,
+    (_event, accountId: string) => accountService.clearGfxSettings(accountId),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsCopyLocalDatTemplate,
+    (_event, sourceAccountId: string, targetAccountId: string) =>
+      accountService.copyLocalDatTemplate(sourceAccountId, targetAccountId),
+  );
+  ipcMain.handle(IPC_CHANNELS.accountsGetHealth, () =>
+    accountService.getHealthAll(),
   );
   ipcMain.handle(
     IPC_CHANNELS.accountsSelectFile,
@@ -189,6 +214,32 @@ export function registerIpcHandlers(
     IPC_CHANNELS.launcherLaunchOverlay,
     (_event, addonId: OverlayAddonId) => launcherService.launchOverlay(addonId),
   );
+  ipcMain.handle(IPC_CHANNELS.launcherGetMutexStatus, () =>
+    mutexHelper.getStatus(),
+  );
+  ipcMain.handle(IPC_CHANNELS.launcherCloseMutex, () =>
+    mutexHelper.closeGw2Mutex(),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.diagnosticsSnapshot, () =>
+    diagnosticsService.getSnapshot(),
+  );
+  ipcMain.handle(IPC_CHANNELS.diagnosticsExportBundle, async () => {
+    const res = await saveDialog(getMainWindow(), {
+      title: "Export Diagnostics Bundle",
+      defaultPath: `gw2-manager-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (res.canceled || !res.filePath) {
+      return { ok: false, message: "Export canceled." };
+    }
+    await diagnosticsService.exportBundle(res.filePath);
+    return {
+      ok: true,
+      path: res.filePath,
+      message: `Diagnostics bundle exported to ${res.filePath}`,
+    };
+  });
 
   ipcMain.handle(
     IPC_CHANNELS.systemOpenPath,

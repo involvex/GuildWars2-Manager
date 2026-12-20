@@ -7,6 +7,7 @@ import type {
   AddonStatusView,
   InstalledAddonState,
   LoaderMode,
+  MigrationResult,
   ProgressEvent,
 } from "../../src/shared/types";
 import { ADDON_CATALOG, getAddonManifest } from "./addonCatalog";
@@ -22,12 +23,15 @@ import {
 } from "./fsSafety";
 import { logService } from "./logService";
 
-const USER_AGENT = "GuildWars2-Manager/0.1";
+const USER_AGENT = "GuildWars2-Manager/0.2";
+const MAX_DOWNLOAD_RETRIES = 2;
 
 type ReleaseCacheEntry = {
   latestVersion: string | null;
   downloadUrl: string | null;
   checksumUrl?: string;
+  etag?: string;
+  cachedFromEtag?: boolean;
   lastCheckedAt: string;
   error: string | null;
 };
@@ -44,6 +48,7 @@ type GitHubReleaseResponse = {
 };
 
 const releaseCache = new Map<AddonId, ReleaseCacheEntry>();
+const activeDownloads = new Map<AddonId, AbortController>();
 let progressEmitter: (event: ProgressEvent) => void = () => {};
 
 function getStagingDir(addonId: AddonId): string {
@@ -113,7 +118,7 @@ function evaluateConflict(
       return {
         hasConflict: true,
         reason:
-          "ArcDPS currently occupies d3d11.dll. Switch Loader Mode to Nexus in Settings before installing Nexus.",
+          "ArcDPS currently occupies d3d11.dll. Use Migrate to Nexus to move ArcDPS to addons/arcdps.dll automatically.",
       };
     }
   }
@@ -143,7 +148,7 @@ function evaluateConflict(
       return {
         hasConflict: true,
         reason:
-          "An unmanaged d3d11.dll already exists in your GW2 directory. Back it up or switch loader mode before installing.",
+          "An existing d3d11.dll occupies the proxy slot. Use Migrate to Nexus to chainload it as d3d11_chainload.dll or back it up manually.",
       };
     }
   }
@@ -161,22 +166,14 @@ function getMissingRequirement(manifest: AddonManifest): AddonId | null {
   return null;
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": USER_AGENT,
-      Accept: "application/vnd.github+json",
-    },
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} from ${url}`);
-  }
-  return (await response.json()) as T;
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchText(url: string): Promise<string> {
+async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
   const response = await fetch(url, {
     headers: { "User-Agent": USER_AGENT },
+    signal,
   });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} from ${url}`);
@@ -184,15 +181,62 @@ async function fetchText(url: string): Promise<string> {
   return await response.text();
 }
 
-async function downloadFileWithProgress(
+async function downloadFileWithRetry(
   url: string,
   destPath: string,
   taskId: string,
   addonId: AddonId,
+  controller: AbortController,
+): Promise<void> {
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt <= MAX_DOWNLOAD_RETRIES; attempt += 1) {
+    if (controller.signal.aborted) {
+      throw new Error("Download canceled.");
+    }
+
+    if (attempt > 0) {
+      progressEmitter({
+        taskId,
+        addonId,
+        phase: "downloading",
+        percent: 5,
+        message: `Retrying download (attempt ${attempt + 1}/${MAX_DOWNLOAD_RETRIES + 1})...`,
+      });
+      await sleep(750 * attempt);
+    }
+
+    try {
+      await downloadFileOnce(url, destPath, taskId, addonId, controller.signal);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (controller.signal.aborted) {
+        throw new Error("Download canceled.", { cause: error });
+      }
+      logService.warn(
+        "addons",
+        `Download attempt ${attempt + 1} failed for ${addonId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError ?? "Download failed."));
+}
+
+async function downloadFileOnce(
+  url: string,
+  destPath: string,
+  taskId: string,
+  addonId: AddonId,
+  signal: AbortSignal,
 ): Promise<void> {
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   const response = await fetch(url, {
     headers: { "User-Agent": USER_AGENT },
+    signal,
   });
   if (!response.ok || !response.body) {
     throw new Error(`Download failed (${response.status}): ${url}`);
@@ -235,7 +279,7 @@ async function downloadFileWithProgress(
     try {
       if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
     } catch {
-      // Ignore cleanup error.
+      /* ignore temp cleanup errors */
     }
     throw error;
   }
@@ -243,13 +287,44 @@ async function downloadFileWithProgress(
 
 async function checkRemoteVersion(
   manifest: AddonManifest,
+  signal?: AbortSignal,
 ): Promise<ReleaseCacheEntry> {
   const checkedAt = new Date().toISOString();
+  const previous = releaseCache.get(manifest.id);
+
   try {
     switch (manifest.source.type) {
       case "github-release": {
         const url = `https://api.github.com/repos/${manifest.source.repo}/releases/latest`;
-        const release = await fetchJson<GitHubReleaseResponse>(url);
+        const headers: Record<string, string> = {
+          "User-Agent": USER_AGENT,
+          Accept: "application/vnd.github+json",
+        };
+        if (previous?.etag) {
+          headers["If-None-Match"] = previous.etag;
+        }
+
+        const response = await fetch(url, { headers, signal });
+        if (response.status === 304 && previous) {
+          const entry: ReleaseCacheEntry = {
+            ...previous,
+            cachedFromEtag: true,
+            lastCheckedAt: checkedAt,
+            error: null,
+          };
+          releaseCache.set(manifest.id, entry);
+          logService.info(
+            "addons",
+            `Update check for ${manifest.id} served from ETag cache (304).`,
+          );
+          return entry;
+        }
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} from ${url}`);
+        }
+
+        const release = (await response.json()) as GitHubReleaseResponse;
         const assets = release.assets ?? [];
         const primaryRegex = new RegExp(manifest.source.assetPattern, "i");
         const fallbackRegex = manifest.source.fallbackPattern
@@ -261,9 +336,12 @@ async function checkRemoteVersion(
             ? assets.find((a) => a.name && fallbackRegex.test(a.name))
             : undefined);
 
+        const etag = response.headers.get("etag") ?? undefined;
         const entry: ReleaseCacheEntry = {
           latestVersion: release.tag_name ?? release.name ?? null,
           downloadUrl: asset?.browser_download_url ?? null,
+          etag,
+          cachedFromEtag: false,
           lastCheckedAt: checkedAt,
           error: asset ? null : "No matching release asset found.",
         };
@@ -273,7 +351,7 @@ async function checkRemoteVersion(
       case "direct": {
         let version: string | null = null;
         if (manifest.source.checksumUrl) {
-          const md5Text = await fetchText(manifest.source.checksumUrl);
+          const md5Text = await fetchText(manifest.source.checksumUrl, signal);
           const hash = md5Text.trim().split(/\s+/)[0] ?? "";
           if (hash) {
             version = `md5:${hash.slice(0, 10)}`;
@@ -283,6 +361,7 @@ async function checkRemoteVersion(
           latestVersion: version ?? "latest",
           downloadUrl: manifest.source.url,
           checksumUrl: manifest.source.checksumUrl,
+          cachedFromEtag: false,
           lastCheckedAt: checkedAt,
           error: null,
         };
@@ -301,8 +380,10 @@ async function checkRemoteVersion(
       `Failed checking updates for ${manifest.id}: ${message}`,
     );
     const entry: ReleaseCacheEntry = {
-      latestVersion: null,
-      downloadUrl: null,
+      latestVersion: previous?.latestVersion ?? null,
+      downloadUrl: previous?.downloadUrl ?? null,
+      etag: previous?.etag,
+      cachedFromEtag: false,
       lastCheckedAt: checkedAt,
       error: message,
     };
@@ -354,12 +435,22 @@ function buildStatusView(
     downloadUrl: cached?.downloadUrl ?? null,
     checkError: cached?.error ?? null,
     lastCheckedAt: cached?.lastCheckedAt ?? null,
+    cachedFromEtag: cached?.cachedFromEtag,
   };
 }
 
 export const addonService = {
   setProgressEmitter(emitter: (event: ProgressEvent) => void): void {
     progressEmitter = emitter;
+  },
+
+  cancelInstall(addonId: AddonId): boolean {
+    const controller = activeDownloads.get(addonId);
+    if (!controller) return false;
+    controller.abort();
+    activeDownloads.delete(addonId);
+    logService.info("addons", `Canceled download for ${addonId}`);
+    return true;
   },
 
   async list(): Promise<AddonStatusView[]> {
@@ -432,6 +523,9 @@ export const addonService = {
       };
     }
 
+    const controller = new AbortController();
+    activeDownloads.set(addonId, controller);
+
     try {
       progressEmitter({
         taskId,
@@ -441,7 +535,7 @@ export const addonService = {
         message: `Checking latest release for ${manifest.name}...`,
       });
 
-      const release = await checkRemoteVersion(manifest);
+      const release = await checkRemoteVersion(manifest, controller.signal);
       if (!release.downloadUrl) {
         throw new Error(
           release.error ?? "No downloadable release asset found.",
@@ -455,14 +549,17 @@ export const addonService = {
         `${addonId}-${rawName}`,
       );
 
-      await downloadFileWithProgress(
+      await downloadFileWithRetry(
         release.downloadUrl,
         downloadPath,
         taskId,
         addonId,
+        controller,
       );
 
       let checksum: string | null = null;
+      let checksumAlgorithm: "md5" | "sha256" = "sha256";
+      let checksumVerified = false;
       let installedVersion = release.latestVersion ?? "installed";
 
       if (manifest.source.type === "direct" && release.checksumUrl) {
@@ -473,7 +570,7 @@ export const addonService = {
           percent: 90,
           message: "Verifying MD5 checksum...",
         });
-        const md5Text = await fetchText(release.checksumUrl);
+        const md5Text = await fetchText(release.checksumUrl, controller.signal);
         const expectedMd5 = md5Text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
         const actualMd5 = hashFile(downloadPath, "md5").toLowerCase();
         if (expectedMd5 && expectedMd5 !== actualMd5) {
@@ -483,11 +580,15 @@ export const addonService = {
           );
         }
         checksum = actualMd5;
+        checksumAlgorithm = "md5";
+        checksumVerified = Boolean(expectedMd5);
         installedVersion = expectedMd5
           ? `md5:${expectedMd5.slice(0, 10)}`
           : installedVersion;
       } else {
         checksum = hashFile(downloadPath, "sha256");
+        checksumAlgorithm = "sha256";
+        checksumVerified = true;
       }
 
       progressEmitter({
@@ -561,7 +662,7 @@ export const addonService = {
       try {
         fs.unlinkSync(downloadPath);
       } catch {
-        // Ignore temp file cleanup error.
+        /* ignore temp cleanup errors */
       }
 
       const nextState: InstalledAddonState = {
@@ -575,6 +676,8 @@ export const addonService = {
           new Set([...currentState.ownedFiles, ...ownedFiles]),
         ),
         checksum,
+        checksumAlgorithm,
+        checksumVerified,
         installedAt: currentState.installedAt ?? now,
         updatedAt: now,
       };
@@ -611,6 +714,128 @@ export const addonService = {
         ok: false,
         message: `Failed to install ${manifest.name}: ${message}`,
         addons: await this.list(),
+      };
+    } finally {
+      activeDownloads.delete(addonId);
+    }
+  },
+
+  /**
+   * Migrates a standalone GW2 DLL layout to Raidcore Nexus layout:
+   * - Tracked ArcDPS at d3d11.dll -> addons/arcdps.dll
+   * - Tracked arcdps-bhud at bin64/arcdps_bhud.dll -> addons/arcdps/arcdps_bhud.dll
+   * - Unmanaged d3d11.dll -> d3d11_chainload.dll (with backup copy)
+   * - Switches loaderMode to "nexus"
+   */
+  async migrateToNexus(): Promise<MigrationResult> {
+    const config = configService.load();
+    const { installPath, binFolder, exeName, isValid } = config.client;
+    const actions: string[] = [];
+
+    if (!isValid || !installPath) {
+      return {
+        ok: false,
+        message: "Configure a valid GW2 installation path before migrating.",
+        actions,
+        addons: await this.list(),
+        config,
+      };
+    }
+
+    if (await isImageRunning(exeName)) {
+      return {
+        ok: false,
+        message: "Close Guild Wars 2 before migrating to Nexus mode.",
+        actions,
+        addons: await this.list(),
+        config,
+      };
+    }
+
+    const rootD3d11 = path.join(installPath, "d3d11.dll");
+    const arcdpsState = configService.getAddonState("arcdps");
+    const bhudState = configService.getAddonState("arcdps-bhud");
+
+    try {
+      if (fs.existsSync(rootD3d11)) {
+        const isManagedArcdps =
+          arcdpsState.installed &&
+          arcdpsState.ownedFiles.some(
+            (f) => f.replace(/\\/g, "/").toLowerCase() === "d3d11.dll",
+          );
+
+        if (isManagedArcdps) {
+          const targetArc = path.join(installPath, "addons", "arcdps.dll");
+          fs.mkdirSync(path.dirname(targetArc), { recursive: true });
+          const backupPath = `${rootD3d11}.pre-nexus.bak`;
+          fs.copyFileSync(rootD3d11, backupPath);
+          fs.renameSync(rootD3d11, targetArc);
+
+          configService.setAddonState({
+            ...arcdpsState,
+            installPath,
+            ownedFiles: ["addons/arcdps.dll"],
+            updatedAt: new Date().toISOString(),
+          });
+          actions.push("Moved ArcDPS d3d11.dll -> addons/arcdps.dll");
+          actions.push("Created backup d3d11.dll.pre-nexus.bak");
+        } else {
+          const chainloadPath = path.join(installPath, "d3d11_chainload.dll");
+          if (fs.existsSync(chainloadPath)) {
+            const chainBackup = `${chainloadPath}.bak-${Date.now()}`;
+            fs.copyFileSync(chainloadPath, chainBackup);
+            actions.push(
+              `Backed up existing d3d11_chainload.dll -> ${path.basename(chainBackup)}`,
+            );
+          }
+          fs.renameSync(rootD3d11, chainloadPath);
+          actions.push(
+            "Moved existing d3d11.dll -> d3d11_chainload.dll for Nexus chainloading",
+          );
+        }
+      }
+
+      const oldBhud = path.join(installPath, binFolder, "arcdps_bhud.dll");
+      if (bhudState.installed && fs.existsSync(oldBhud)) {
+        const newBhudRel = "addons/arcdps/arcdps_bhud.dll";
+        const newBhud = path.join(installPath, newBhudRel);
+        fs.mkdirSync(path.dirname(newBhud), { recursive: true });
+        fs.renameSync(oldBhud, newBhud);
+        configService.setAddonState({
+          ...bhudState,
+          installPath,
+          ownedFiles: [newBhudRel],
+          updatedAt: new Date().toISOString(),
+        });
+        actions.push(`Moved ${binFolder}/arcdps_bhud.dll -> ${newBhudRel}`);
+      }
+
+      const updatedConfig = configService.updatePreferences({
+        loaderMode: "nexus",
+      });
+      actions.push("Switched Loader Mode to Raidcore Nexus");
+      logService.info(
+        "addons",
+        `Migrated to Nexus mode: ${actions.join("; ")}`,
+      );
+
+      return {
+        ok: true,
+        message:
+          "Migration complete. You can now install Raidcore Nexus on d3d11.dll.",
+        actions,
+        addons: await this.list(),
+        config: updatedConfig,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logService.error("addons", `Nexus migration failed: ${message}`);
+      return {
+        ok: false,
+        message: `Nexus migration failed: ${message}`,
+        actions,
+        addons: await this.list(),
+        config: configService.load(),
       };
     }
   },
@@ -785,6 +1010,8 @@ export const addonService = {
       isExternalLink: false,
       ownedFiles: [],
       checksum: null,
+      checksumAlgorithm: null,
+      checksumVerified: false,
       installedAt: null,
       updatedAt: null,
     });
@@ -831,6 +1058,8 @@ export const addonService = {
       isExternalLink: true,
       ownedFiles: files,
       checksum: null,
+      checksumAlgorithm: null,
+      checksumVerified: false,
       installedAt: now,
       updatedAt: now,
     });

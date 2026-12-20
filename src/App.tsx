@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { FolderCog, Layers, Settings, Square, Users } from "lucide-react";
+import {
+  FolderCog,
+  Layers,
+  Settings,
+  Square,
+  Stethoscope,
+  Users,
+} from "lucide-react";
 import type {
   AddonId,
   AddonStatusView,
@@ -10,9 +17,10 @@ import type {
 import { AccountsPage } from "./pages/AccountsPage";
 import { AddonsPage } from "./pages/AddonsPage";
 import { ClientPage } from "./pages/ClientPage";
+import { DiagnosticsPage } from "./pages/DiagnosticsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
-type TabId = "client" | "addons" | "accounts" | "settings";
+type TabId = "client" | "addons" | "accounts" | "diagnostics" | "settings";
 
 type ToastState = {
   kind: "ok" | "warn" | "err";
@@ -154,6 +162,14 @@ export default function App() {
           </button>
 
           <button
+            className={`nav-item ${activeTab === "diagnostics" ? "active" : ""}`}
+            onClick={() => setActiveTab("diagnostics")}
+          >
+            <Stethoscope size={16} />
+            <span>Diagnostics</span>
+          </button>
+
+          <button
             className={`nav-item ${activeTab === "settings" ? "active" : ""}`}
             onClick={() => setActiveTab("settings")}
           >
@@ -194,7 +210,7 @@ export default function App() {
               ))}
             </div>
           )}
-          <span>v0.1.0</span>
+          <span>v0.2.0</span>
         </div>
       </aside>
 
@@ -217,6 +233,7 @@ export default function App() {
             loaderMode={config.preferences.loaderMode}
             progressByAddon={progressByAddon}
             onRefresh={setAddons}
+            onConfigChange={setConfig}
             notify={notify}
           />
         )}
@@ -229,6 +246,8 @@ export default function App() {
             notify={notify}
           />
         )}
+
+        {activeTab === "diagnostics" && <DiagnosticsPage notify={notify} />}
 
         {activeTab === "settings" && (
           <SettingsPage

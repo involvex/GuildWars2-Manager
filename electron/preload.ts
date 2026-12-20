@@ -22,6 +22,8 @@ const api: Gw2ManagerApi = {
     ipcRenderer.invoke(IPC_CHANNELS.addonsCheckUpdates, addonId),
   installAddon: (addonId) =>
     ipcRenderer.invoke(IPC_CHANNELS.addonsInstall, addonId),
+  cancelAddonInstall: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsCancelInstall, addonId),
   uninstallAddon: (addonId, keepUserData) =>
     ipcRenderer.invoke(IPC_CHANNELS.addonsUninstall, addonId, keepUserData),
   setAddonEnabled: (addonId, enabled) =>
@@ -30,6 +32,7 @@ const api: Gw2ManagerApi = {
     ipcRenderer.invoke(IPC_CHANNELS.addonsLinkExisting, addonId, folderPath),
   selectAddonFolder: (title) =>
     ipcRenderer.invoke(IPC_CHANNELS.addonsSelectFolder, title),
+  migrateToNexus: () => ipcRenderer.invoke(IPC_CHANNELS.addonsMigrateToNexus),
 
   listAccounts: () => ipcRenderer.invoke(IPC_CHANNELS.accountsList),
   createAccount: (input) =>
@@ -44,6 +47,21 @@ const api: Gw2ManagerApi = {
       accountId,
       sourcePath,
     ),
+  importGfxSettings: (accountId, sourcePath) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.accountsImportGfxSettings,
+      accountId,
+      sourcePath,
+    ),
+  clearGfxSettings: (accountId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accountsClearGfxSettings, accountId),
+  copyLocalDatTemplate: (sourceAccountId, targetAccountId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.accountsCopyLocalDatTemplate,
+      sourceAccountId,
+      targetAccountId,
+    ),
+  getAccountsHealth: () => ipcRenderer.invoke(IPC_CHANNELS.accountsGetHealth),
   selectFile: (filters) =>
     ipcRenderer.invoke(IPC_CHANNELS.accountsSelectFile, filters),
   launchAccount: (accountId, mode) =>
@@ -54,6 +72,13 @@ const api: Gw2ManagerApi = {
     ipcRenderer.invoke(IPC_CHANNELS.launcherStopProcess, pid),
   launchOverlay: (addonId) =>
     ipcRenderer.invoke(IPC_CHANNELS.launcherLaunchOverlay, addonId),
+  getMutexStatus: () => ipcRenderer.invoke(IPC_CHANNELS.launcherGetMutexStatus),
+  closeGw2Mutex: () => ipcRenderer.invoke(IPC_CHANNELS.launcherCloseMutex),
+
+  getDiagnosticsSnapshot: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.diagnosticsSnapshot),
+  exportDiagnosticsBundle: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.diagnosticsExportBundle),
 
   openPath: (targetPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.systemOpenPath, targetPath),

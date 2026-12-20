@@ -63,6 +63,8 @@ export const InstalledAddonStateSchema = z.object({
   isExternalLink: z.boolean(),
   ownedFiles: z.array(z.string()),
   checksum: z.string().nullable(),
+  checksumAlgorithm: z.enum(["md5", "sha256"]).nullable().optional(),
+  checksumVerified: z.boolean().optional(),
   installedAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
 });
@@ -151,6 +153,7 @@ export type AddonStatusView = {
   downloadUrl: string | null;
   checkError: string | null;
   lastCheckedAt: string | null;
+  cachedFromEtag?: boolean;
 };
 
 export type RunningProcessInfo = {
@@ -217,4 +220,68 @@ export type ClientScanResult = {
   client: ClientConfig;
   warnings: string[];
   detectedOverlayPaths: Partial<Record<OverlayAddonId, string>>;
+};
+
+export type MigrationResult = {
+  ok: boolean;
+  message: string;
+  actions: string[];
+  addons: AddonStatusView[];
+  config: AppConfig;
+};
+
+export type MutexHelperStatus = {
+  platformSupported: boolean;
+  available: boolean;
+  toolPath: string | null;
+  recommendedDir: string;
+  note: string;
+};
+
+export type FileHealthInfo = {
+  exists: boolean;
+  path: string | null;
+  sizeBytes: number;
+  modifiedAt: string | null;
+};
+
+export type AccountHealthInfo = {
+  accountId: string;
+  localDat: FileHealthInfo;
+  gfxSettings: FileHealthInfo;
+};
+
+export type DllInspectionEntry = {
+  relativePath: string;
+  exists: boolean;
+  sizeBytes: number;
+  modifiedAt: string | null;
+  sha256: string | null;
+  role: DetectedFileRole;
+};
+
+export type DiagnosticsSnapshot = {
+  generatedAt: string;
+  platform: string;
+  release: string;
+  arch: string;
+  versions: {
+    electron: string;
+    node: string;
+    chrome: string;
+  };
+  userDataPath: string;
+  configPath: string;
+  clientValid: boolean;
+  clientPath: string;
+  loaderMode: LoaderMode;
+  mutexHelper: MutexHelperStatus;
+  liveProcesses: {
+    gw2: boolean;
+    blishHud: boolean;
+    gw2Taco: boolean;
+  };
+  trackedProcesses: RunningProcessInfo[];
+  dlls: DllInspectionEntry[];
+  recentLogs: LogEntry[];
 };

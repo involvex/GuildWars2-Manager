@@ -1,4 +1,5 @@
 import type {
+  AccountHealthInfo,
   AccountProfile,
   AddonId,
   AddonStatusView,
@@ -6,9 +7,12 @@ import type {
   AppPreferences,
   ClientScanResult,
   CreateAccountInput,
+  DiagnosticsSnapshot,
   LaunchMode,
   LaunchResult,
   LogEntry,
+  MigrationResult,
+  MutexHelperStatus,
   ProgressEvent,
   RunningProcessInfo,
   UpdateAccountInput,
@@ -29,22 +33,33 @@ export const IPC_CHANNELS = {
   addonsList: "addons:list",
   addonsCheckUpdates: "addons:check-updates",
   addonsInstall: "addons:install",
+  addonsCancelInstall: "addons:cancel-install",
   addonsUninstall: "addons:uninstall",
   addonsSetEnabled: "addons:set-enabled",
   addonsLinkExisting: "addons:link-existing",
   addonsSelectFolder: "addons:select-folder",
+  addonsMigrateToNexus: "addons:migrate-to-nexus",
 
   accountsList: "accounts:list",
   accountsCreate: "accounts:create",
   accountsUpdate: "accounts:update",
   accountsDelete: "accounts:delete",
   accountsImportLocalDat: "accounts:import-local-dat",
+  accountsImportGfxSettings: "accounts:import-gfx-settings",
+  accountsClearGfxSettings: "accounts:clear-gfx-settings",
+  accountsCopyLocalDatTemplate: "accounts:copy-local-dat-template",
+  accountsGetHealth: "accounts:get-health",
   accountsSelectFile: "accounts:select-file",
   accountsLaunch: "accounts:launch",
 
   launcherListRunning: "launcher:list-running",
   launcherStopProcess: "launcher:stop-process",
   launcherLaunchOverlay: "launcher:launch-overlay",
+  launcherCloseMutex: "launcher:close-mutex",
+  launcherGetMutexStatus: "launcher:get-mutex-status",
+
+  diagnosticsSnapshot: "diagnostics:snapshot",
+  diagnosticsExportBundle: "diagnostics:export-bundle",
 
   systemOpenPath: "system:open-path",
   systemOpenExternal: "system:open-external",
@@ -79,6 +94,7 @@ export type Gw2ManagerApi = {
   installAddon: (
     addonId: AddonId,
   ) => Promise<{ ok: boolean; message: string; addons: AddonStatusView[] }>;
+  cancelAddonInstall: (addonId: AddonId) => Promise<boolean>;
   uninstallAddon: (
     addonId: AddonId,
     keepUserData: boolean,
@@ -92,6 +108,7 @@ export type Gw2ManagerApi = {
     folderPath: string,
   ) => Promise<{ ok: boolean; message: string; addons: AddonStatusView[] }>;
   selectAddonFolder: (title?: string) => Promise<string | null>;
+  migrateToNexus: () => Promise<MigrationResult>;
 
   listAccounts: () => Promise<AccountProfile[]>;
   createAccount: (input: CreateAccountInput) => Promise<AccountProfile>;
@@ -101,6 +118,16 @@ export type Gw2ManagerApi = {
     accountId: string,
     sourcePath: string,
   ) => Promise<AccountProfile>;
+  importGfxSettings: (
+    accountId: string,
+    sourcePath: string,
+  ) => Promise<AccountProfile>;
+  clearGfxSettings: (accountId: string) => Promise<AccountProfile>;
+  copyLocalDatTemplate: (
+    sourceAccountId: string,
+    targetAccountId: string,
+  ) => Promise<{ ok: boolean; message: string }>;
+  getAccountsHealth: () => Promise<AccountHealthInfo[]>;
   selectFile: (filters: {
     name: string;
     extensions: string[];
@@ -110,6 +137,19 @@ export type Gw2ManagerApi = {
   listRunning: () => Promise<RunningProcessInfo[]>;
   stopProcess: (pid: number) => Promise<{ ok: boolean; message: string }>;
   launchOverlay: (addonId: "blish-hud" | "gw2taco") => Promise<LaunchResult>;
+  getMutexStatus: () => Promise<MutexHelperStatus>;
+  closeGw2Mutex: () => Promise<{
+    ok: boolean;
+    message: string;
+    closed: number;
+  }>;
+
+  getDiagnosticsSnapshot: () => Promise<DiagnosticsSnapshot>;
+  exportDiagnosticsBundle: () => Promise<{
+    ok: boolean;
+    path?: string;
+    message: string;
+  }>;
 
   openPath: (targetPath: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
