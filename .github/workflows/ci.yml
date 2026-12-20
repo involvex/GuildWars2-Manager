@@ -35,8 +35,5 @@ jobs:
       - name: Typecheck (Bun)
         run: bun run typecheck
 
-      - name: Typecheck (tsc)
-        run: npx tsc --noEmit
-
       - name: Build renderer and Electron bundles
         run: npx vite build
