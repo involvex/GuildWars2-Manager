@@ -1,0 +1,209 @@
+import { BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { IPC_CHANNELS } from "../../src/shared/ipc";
+import type {
+  AddonId,
+  AppPreferences,
+  CreateAccountInput,
+  LaunchMode,
+  OverlayAddonId,
+  UpdateAccountInput,
+} from "../../src/shared/types";
+import { accountService } from "../services/accountService";
+import { addonService } from "../services/addonService";
+import { clientService } from "../services/clientService";
+import { configService } from "../services/configService";
+import { launcherService } from "../services/launcherService";
+import { logService } from "../services/logService";
+
+function openDialog(
+  win: BrowserWindow | null,
+  options: Electron.OpenDialogOptions,
+): Promise<Electron.OpenDialogReturnValue> {
+  return win
+    ? dialog.showOpenDialog(win, options)
+    : dialog.showOpenDialog(options);
+}
+
+function saveDialog(
+  win: BrowserWindow | null,
+  options: Electron.SaveDialogOptions,
+): Promise<Electron.SaveDialogReturnValue> {
+  return win
+    ? dialog.showSaveDialog(win, options)
+    : dialog.showSaveDialog(options);
+}
+
+export function registerIpcHandlers(
+  getMainWindow: () => BrowserWindow | null,
+): void {
+  addonService.setProgressEmitter((event) => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.eventProgress, event);
+    }
+  });
+
+  launcherService.setProcessesChangedListener((processes) => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.eventProcessesChanged, processes);
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.configGet, () => configService.load());
+  ipcMain.handle(
+    IPC_CHANNELS.configUpdatePreferences,
+    (_event, patch: Partial<AppPreferences>) =>
+      configService.updatePreferences(patch),
+  );
+  ipcMain.handle(IPC_CHANNELS.configExport, async () => {
+    const res = await saveDialog(getMainWindow(), {
+      title: "Export GW2 Manager Config",
+      defaultPath: "gw2-manager-config.json",
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (res.canceled || !res.filePath) {
+      return { ok: false, message: "Export canceled." };
+    }
+    configService.exportToFile(res.filePath);
+    return {
+      ok: true,
+      path: res.filePath,
+      message: `Exported to ${res.filePath}`,
+    };
+  });
+  ipcMain.handle(IPC_CHANNELS.configImport, async () => {
+    const res = await openDialog(getMainWindow(), {
+      title: "Import GW2 Manager Config",
+      properties: ["openFile"],
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return { ok: false, message: "Import canceled." };
+    }
+    try {
+      const config = configService.importFromFile(res.filePaths[0]);
+      return { ok: true, config, message: "Configuration imported." };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.clientDetect, () =>
+    clientService.detectCandidates(),
+  );
+  ipcMain.handle(IPC_CHANNELS.clientSelectFolder, async () => {
+    const res = await openDialog(getMainWindow(), {
+      title: "Select Guild Wars 2 Installation Folder",
+      properties: ["openDirectory"],
+    });
+    return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
+  ipcMain.handle(IPC_CHANNELS.clientSetPath, (_event, installPath: string) =>
+    clientService.scan(installPath),
+  );
+  ipcMain.handle(IPC_CHANNELS.clientScan, () => clientService.scan());
+  ipcMain.handle(IPC_CHANNELS.clientBackupLegacyD3d9, () =>
+    clientService.backupLegacyD3d9(),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.addonsList, () => addonService.list());
+  ipcMain.handle(IPC_CHANNELS.addonsCheckUpdates, (_event, addonId?: AddonId) =>
+    addonService.checkUpdates(addonId),
+  );
+  ipcMain.handle(IPC_CHANNELS.addonsInstall, (_event, addonId: AddonId) =>
+    addonService.install(addonId),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.addonsUninstall,
+    (_event, addonId: AddonId, keepUserData: boolean) =>
+      addonService.uninstall(addonId, keepUserData),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.addonsSetEnabled,
+    (_event, addonId: AddonId, enabled: boolean) =>
+      addonService.setEnabled(addonId, enabled),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.addonsLinkExisting,
+    (_event, addonId: AddonId, folderPath: string) =>
+      addonService.linkExisting(addonId, folderPath),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.addonsSelectFolder,
+    async (_event, title?: string) => {
+      const res = await openDialog(getMainWindow(), {
+        title: title ?? "Select Addon Folder",
+        properties: ["openDirectory"],
+      });
+      return res.canceled ? null : (res.filePaths[0] ?? null);
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.accountsList, () => accountService.list());
+  ipcMain.handle(
+    IPC_CHANNELS.accountsCreate,
+    (_event, input: CreateAccountInput) => accountService.create(input),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsUpdate,
+    (_event, input: UpdateAccountInput) => accountService.update(input),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsDelete,
+    (_event, id: string, deleteFiles: boolean) =>
+      accountService.delete(id, deleteFiles),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsImportLocalDat,
+    (_event, accountId: string, sourcePath: string) =>
+      accountService.importLocalDat(accountId, sourcePath),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsSelectFile,
+    async (_event, filters: { name: string; extensions: string[] }) => {
+      const res = await openDialog(getMainWindow(), {
+        title: `Select ${filters.name}`,
+        properties: ["openFile"],
+        filters: [filters],
+      });
+      return res.canceled ? null : (res.filePaths[0] ?? null);
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accountsLaunch,
+    (_event, accountId: string, mode: LaunchMode) =>
+      launcherService.launchAccount(accountId, mode),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.launcherListRunning, () =>
+    launcherService.listRunning(),
+  );
+  ipcMain.handle(IPC_CHANNELS.launcherStopProcess, (_event, pid: number) =>
+    launcherService.stopProcess(pid),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.launcherLaunchOverlay,
+    (_event, addonId: OverlayAddonId) => launcherService.launchOverlay(addonId),
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.systemOpenPath,
+    async (_event, targetPath: string) => {
+      await shell.openPath(targetPath);
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.systemOpenExternal,
+    async (_event, url: string) => {
+      if (url.startsWith("https://") || url.startsWith("http://")) {
+        await shell.openExternal(url);
+      }
+    },
+  );
+  ipcMain.handle(IPC_CHANNELS.systemGetLogs, () => logService.getAll());
+  ipcMain.handle(IPC_CHANNELS.systemClearLogs, () => logService.clear());
+}

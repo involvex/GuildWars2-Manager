@@ -1,26 +1,92 @@
-import { ipcRenderer, contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
+import { IPC_CHANNELS, type Gw2ManagerApi } from "../src/shared/ipc";
+import type { ProgressEvent, RunningProcessInfo } from "../src/shared/types";
 
-// --------- Expose some API to the Renderer process ---------
-contextBridge.exposeInMainWorld("ipcRenderer", {
-  on(...args: Parameters<typeof ipcRenderer.on>) {
-    const [channel, listener] = args;
-    return ipcRenderer.on(channel, (event, ...args) =>
-      listener(event, ...args),
-    );
-  },
-  off(...args: Parameters<typeof ipcRenderer.off>) {
-    const [channel, ...omit] = args;
-    return ipcRenderer.off(channel, ...omit);
-  },
-  send(...args: Parameters<typeof ipcRenderer.send>) {
-    const [channel, ...omit] = args;
-    return ipcRenderer.send(channel, ...omit);
-  },
-  invoke(...args: Parameters<typeof ipcRenderer.invoke>) {
-    const [channel, ...omit] = args;
-    return ipcRenderer.invoke(channel, ...omit);
+const api: Gw2ManagerApi = {
+  getConfig: () => ipcRenderer.invoke(IPC_CHANNELS.configGet),
+  updatePreferences: (patch) =>
+    ipcRenderer.invoke(IPC_CHANNELS.configUpdatePreferences, patch),
+  exportConfig: () => ipcRenderer.invoke(IPC_CHANNELS.configExport),
+  importConfig: () => ipcRenderer.invoke(IPC_CHANNELS.configImport),
+
+  detectClient: () => ipcRenderer.invoke(IPC_CHANNELS.clientDetect),
+  selectClientFolder: () => ipcRenderer.invoke(IPC_CHANNELS.clientSelectFolder),
+  setClientPath: (installPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.clientSetPath, installPath),
+  scanClient: () => ipcRenderer.invoke(IPC_CHANNELS.clientScan),
+  backupLegacyD3d9: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.clientBackupLegacyD3d9),
+
+  listAddons: () => ipcRenderer.invoke(IPC_CHANNELS.addonsList),
+  checkAddonUpdates: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsCheckUpdates, addonId),
+  installAddon: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsInstall, addonId),
+  uninstallAddon: (addonId, keepUserData) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsUninstall, addonId, keepUserData),
+  setAddonEnabled: (addonId, enabled) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsSetEnabled, addonId, enabled),
+  linkExistingAddon: (addonId, folderPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsLinkExisting, addonId, folderPath),
+  selectAddonFolder: (title) =>
+    ipcRenderer.invoke(IPC_CHANNELS.addonsSelectFolder, title),
+
+  listAccounts: () => ipcRenderer.invoke(IPC_CHANNELS.accountsList),
+  createAccount: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accountsCreate, input),
+  updateAccount: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accountsUpdate, input),
+  deleteAccount: (id, deleteFiles) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accountsDelete, id, deleteFiles),
+  importLocalDat: (accountId, sourcePath) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.accountsImportLocalDat,
+      accountId,
+      sourcePath,
+    ),
+  selectFile: (filters) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accountsSelectFile, filters),
+  launchAccount: (accountId, mode) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accountsLaunch, accountId, mode),
+
+  listRunning: () => ipcRenderer.invoke(IPC_CHANNELS.launcherListRunning),
+  stopProcess: (pid) =>
+    ipcRenderer.invoke(IPC_CHANNELS.launcherStopProcess, pid),
+  launchOverlay: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.launcherLaunchOverlay, addonId),
+
+  openPath: (targetPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.systemOpenPath, targetPath),
+  openExternal: (url) =>
+    ipcRenderer.invoke(IPC_CHANNELS.systemOpenExternal, url),
+  getLogs: () => ipcRenderer.invoke(IPC_CHANNELS.systemGetLogs),
+  clearLogs: () => ipcRenderer.invoke(IPC_CHANNELS.systemClearLogs),
+
+  onProgress: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: ProgressEvent,
+    ) => {
+      listener(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.eventProgress, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.eventProgress, handler);
+    };
   },
 
-  // You can expose other APTs you need here.
-  // ...
-});
+  onProcessesChanged: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: RunningProcessInfo[],
+    ) => {
+      listener(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.eventProcessesChanged, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.eventProcessesChanged, handler);
+    };
+  },
+};
+
+contextBridge.exposeInMainWorld("gw2Manager", api);

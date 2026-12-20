@@ -1,18 +1,20 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   $schema: "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  appId: "GuildWars2-Manager",
+  appId: "dev.involvex.guildwars2-manager",
   asar: true,
-  productName: "dev.involvex.guildwars2_manager",
+  productName: "Guild Wars 2 Manager",
   directories: {
     output: "release/${version}",
   },
   files: ["dist", "dist-electron"],
   mac: {
     target: ["dmg"],
+    icon: "build/icon.png",
     artifactName: "${productName}-Mac-${version}-Installer.${ext}",
   },
   win: {
+    icon: "build/icon.ico",
     target: [
       {
         target: "nsis",
@@ -29,6 +31,7 @@
   },
   linux: {
     target: ["AppImage"],
+    icon: "build/icon.png",
     artifactName: "${productName}-Linux-${version}.${ext}",
   },
 }
