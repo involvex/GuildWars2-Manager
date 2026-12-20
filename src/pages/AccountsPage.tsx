@@ -3,8 +3,10 @@ import {
   Copy,
   Edit3,
   FileUp,
+  KeyRound,
   Play,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Sliders,
   Trash2,
@@ -16,6 +18,7 @@ import type {
   AccountProfile,
   AccountProvider,
   CreateAccountInput,
+  Gw2ApiAccountSummary,
   LaunchMode,
   LocalDatMode,
   OverlayAddonId,
@@ -65,6 +68,14 @@ export function AccountsPage({
   const [healthById, setHealthById] = useState<
     Record<string, AccountHealthInfo | undefined>
   >({});
+  const [apiById, setApiById] = useState<
+    Record<string, Gw2ApiAccountSummary | undefined>
+  >({});
+  const [apiModalAccount, setApiModalAccount] = useState<AccountProfile | null>(
+    null,
+  );
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiBusy, setApiBusy] = useState(false);
 
   const refreshHealth = async () => {
     const entries = await window.gw2Manager.getAccountsHealth();
@@ -75,9 +86,73 @@ export function AccountsPage({
     setHealthById(next);
   };
 
+  const refreshApiSummaries = async (list: AccountProfile[]) => {
+    const results = await Promise.all(
+      list.map((acc) => window.gw2Manager.getGw2ApiStatus(acc.id)),
+    );
+    const next: Record<string, Gw2ApiAccountSummary> = {};
+    for (const item of results) {
+      next[item.accountId] = item;
+    }
+    setApiById(next);
+  };
+
   useEffect(() => {
     void refreshHealth();
+    void refreshApiSummaries(accounts);
   }, [accounts]);
+
+  const handleSaveApiKey = async () => {
+    if (!apiModalAccount) return;
+    setApiBusy(true);
+    try {
+      const res = await window.gw2Manager.setGw2ApiKey(
+        apiModalAccount.id,
+        apiKeyInput,
+      );
+      setApiById((prev) => ({ ...prev, [apiModalAccount.id]: res.summary }));
+      notify(res.ok ? "ok" : "err", res.message);
+      if (res.ok) {
+        setApiKeyInput("");
+        setApiModalAccount(null);
+      }
+    } finally {
+      setApiBusy(false);
+    }
+  };
+
+  const handleRefreshApiKey = async (accountId: string) => {
+    setApiBusy(true);
+    try {
+      const summary = await window.gw2Manager.refreshGw2ApiAccount(accountId);
+      setApiById((prev) => ({ ...prev, [accountId]: summary }));
+      if (summary.error) {
+        notify("warn", summary.error);
+      } else {
+        notify(
+          "ok",
+          summary.gw2Name
+            ? `Verified ${summary.gw2Name} via GW2 API.`
+            : "GW2 API token refreshed.",
+        );
+      }
+    } finally {
+      setApiBusy(false);
+    }
+  };
+
+  const handleClearApiKey = async (accountId: string) => {
+    setApiBusy(true);
+    try {
+      const res = await window.gw2Manager.clearGw2ApiKey(accountId);
+      const summary = await window.gw2Manager.getGw2ApiStatus(accountId);
+      setApiById((prev) => ({ ...prev, [accountId]: summary }));
+      notify(res.ok ? "ok" : "err", res.message);
+      setApiModalAccount(null);
+    } finally {
+      setApiBusy(false);
+    }
+  };
 
   const openCreate = () => {
     setForm(EMPTY_FORM);
@@ -378,6 +453,19 @@ export function AccountsPage({
                 ) : (
                   <span className="badge badge-muted">Default GFX</span>
                 )}
+                {apiById[account.id]?.hasKey && (
+                  <span
+                    className="badge badge-ok"
+                    title={
+                      apiById[account.id]?.permissions.length
+                        ? `Permissions: ${apiById[account.id]?.permissions.join(", ")}`
+                        : "Encrypted via Electron safeStorage"
+                    }
+                  >
+                    <KeyRound size={10} />{" "}
+                    {apiById[account.id]?.gw2Name ?? "API Linked"}
+                  </span>
+                )}
               </div>
 
               <div className="row-gap" style={{ marginBottom: 10 }}>
@@ -478,6 +566,16 @@ export function AccountsPage({
                       ))}
                   </select>
                 )}
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setApiKeyInput("");
+                    setApiModalAccount(account);
+                  }}
+                  title="Optional read-only GW2 API key (encrypted via OS safeStorage)"
+                >
+                  <KeyRound size={13} /> API Key
+                </button>
                 <button
                   className="btn btn-ghost btn-sm"
                   onClick={() => openEdit(account)}
@@ -740,6 +838,117 @@ export function AccountsPage({
               >
                 Save Profile
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {apiModalAccount && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setApiModalAccount(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: 460 }}>
+            <div className="modal-header">
+              <h2 className="card-title" style={{ margin: 0, fontSize: 16 }}>
+                Read-Only GW2 API Key — {apiModalAccount.label}
+              </h2>
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => setApiModalAccount(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="card-desc" style={{ marginBottom: 12 }}>
+              Stored encrypted via Electron{" "}
+              <span className="mono">safeStorage</span> (never written to{" "}
+              <span className="mono">config.json</span>). Recommended scope:
+              read-only <span className="mono">account</span>.
+            </p>
+            {apiById[apiModalAccount.id]?.hasKey && (
+              <div
+                className="alert alert-info"
+                style={{ marginBottom: 12, fontSize: 12 }}
+              >
+                <div>
+                  <strong>
+                    {apiById[apiModalAccount.id]?.gw2Name ?? "Key stored"}
+                  </strong>
+                  {apiById[apiModalAccount.id]?.permissions.length ? (
+                    <div
+                      className="mono"
+                      style={{ fontSize: 11, marginTop: 2 }}
+                    >
+                      Scopes:{" "}
+                      {apiById[apiModalAccount.id]?.permissions.join(", ")}
+                    </div>
+                  ) : null}
+                  {apiById[apiModalAccount.id]?.error && (
+                    <div style={{ color: "var(--warn)", marginTop: 4 }}>
+                      {apiById[apiModalAccount.id]?.error}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="field">
+              <label>
+                {apiById[apiModalAccount.id]?.hasKey
+                  ? "Replace API Key"
+                  : "GW2 API Key"}
+              </label>
+              <input
+                className="input mono"
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXXXXXXXXXX"
+              />
+            </div>
+            <div
+              className="row-gap"
+              style={{ justifyContent: "space-between" }}
+            >
+              <div className="row-gap">
+                {apiById[apiModalAccount.id]?.hasKey && (
+                  <>
+                    <button
+                      className="btn btn-sm"
+                      disabled={apiBusy}
+                      onClick={() =>
+                        void handleRefreshApiKey(apiModalAccount.id)
+                      }
+                    >
+                      <RefreshCw size={12} /> Refresh
+                    </button>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={apiBusy}
+                      onClick={() => void handleClearApiKey(apiModalAccount.id)}
+                    >
+                      <Trash2 size={12} /> Remove
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="row-gap">
+                <button
+                  className="btn"
+                  onClick={() => setApiModalAccount(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={apiBusy || apiKeyInput.trim().length < 20}
+                  onClick={() => void handleSaveApiKey()}
+                >
+                  Save Encrypted
+                </button>
+              </div>
             </div>
           </div>
         </div>

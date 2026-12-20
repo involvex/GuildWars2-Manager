@@ -8,6 +8,7 @@
     output: "release/${version}",
   },
   files: ["dist", "dist-electron"],
+  publish: null,
   mac: {
     target: ["dmg"],
     icon: "build/icon.png",
@@ -28,6 +29,12 @@
     perMachine: false,
     allowToChangeInstallationDirectory: true,
     deleteAppDataOnUninstall: false,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    shortcutName: "Guild Wars 2 Manager",
+    installerIcon: "build/icon.ico",
+    uninstallerIcon: "build/icon.ico",
+    installerHeaderIcon: "build/icon.ico",
   },
   linux: {
     target: ["AppImage"],

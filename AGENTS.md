@@ -27,7 +27,10 @@
 - `src/components/` — shared UI layout and components
 - `electron/services/mutexHelper.ts` — Windows `AN-Mutex-Window-Guild Wars 2` handle parser and Sysinternals `handle64.exe` adapter
 - `electron/services/diagnosticsService.ts` — runtime info, live process status, DLL SHA-256 inspector, exportable diagnostic bundle
+- `electron/services/markerPackService.ts` — zip-slip-safe backup/restore for GW2TacO (`POIs/`, `UI/`) and Blish HUD (`markers/`, `Settings/`)
+- `electron/services/gw2ApiService.ts` — optional per-account read-only GW2 API key storage encrypted via Electron `safeStorage`
 - `src/pages/` — `ClientPage`, `AddonsPage`, `AccountsPage`, `DiagnosticsPage`, `SettingsPage`
+- `.github/workflows/ci.yml` — Windows CI checks (format check, lint, typecheck, Vite/Electron build)
 
 ## Conventions
 
@@ -35,6 +38,7 @@
 - Use exhaustive `switch` statements with a `never` check on discriminated unions/enums.
 - Never expose raw `ipcRenderer` or Node APIs to the renderer; route all privileged ops through `window.gw2Manager`.
 - Never store plaintext GW2 account passwords in `config.json`.
+- Never store plaintext GW2 API keys in `config.json`; use `gw2ApiService` backed by Electron `safeStorage`.
 - Keep changes small, typed, and compatible with `strict: true`, `noUnusedLocals`, and `noUnusedParameters`.
 
 ## Gotchas

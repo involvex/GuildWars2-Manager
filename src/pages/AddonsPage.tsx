@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
   ArrowRightLeft,
   CheckCircle2,
   Download,
@@ -10,6 +11,7 @@ import {
   Play,
   Power,
   RefreshCw,
+  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
@@ -18,6 +20,8 @@ import type {
   AddonStatusView,
   AppConfig,
   LoaderMode,
+  MarkerBackupEntry,
+  OverlayAddonId,
   ProgressEvent,
 } from "../shared/types";
 
@@ -41,6 +45,53 @@ export function AddonsPage({
   const [checking, setChecking] = useState(false);
   const [busyId, setBusyId] = useState<AddonId | null>(null);
   const [migrating, setMigrating] = useState(false);
+  const [markerBackups, setMarkerBackups] = useState<MarkerBackupEntry[]>([]);
+  const [backupBusy, setBackupBusy] = useState<string | null>(null);
+
+  const refreshBackups = async () => {
+    setMarkerBackups(await window.gw2Manager.listMarkerBackups());
+  };
+
+  useEffect(() => {
+    void refreshBackups();
+  }, []);
+
+  const handleCreateBackup = async (addonId: OverlayAddonId) => {
+    setBackupBusy(`create:${addonId}`);
+    try {
+      const res = await window.gw2Manager.createMarkerBackup(addonId);
+      notify(res.ok ? "ok" : "err", res.message);
+      await refreshBackups();
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleRestoreBackup = async (entry: MarkerBackupEntry) => {
+    const confirmed = window.confirm(
+      `Restore marker backup "${entry.fileName}" into ${entry.addonId}? Existing files with matching paths will be overwritten.`,
+    );
+    if (!confirmed) return;
+    setBackupBusy(`restore:${entry.id}`);
+    try {
+      const res = await window.gw2Manager.restoreMarkerBackup(
+        entry.addonId,
+        entry.fileName,
+      );
+      notify(res.ok ? "ok" : "err", res.message);
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleDeleteBackup = async (entry: MarkerBackupEntry) => {
+    const res = await window.gw2Manager.deleteMarkerBackup(
+      entry.addonId,
+      entry.fileName,
+    );
+    notify(res.ok ? "ok" : "err", res.message);
+    await refreshBackups();
+  };
 
   const handleCheckAll = async () => {
     setChecking(true);
@@ -435,6 +486,103 @@ export function AddonsPage({
       {renderGroup("DX11 Addon Loader", loaders)}
       {renderGroup("Combat & Integration Plugins", plugins)}
       {renderGroup("External Overlays", overlays)}
+
+      <div className="card" style={{ marginTop: 18 }}>
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <div>
+            <h2 className="card-title" style={{ margin: 0 }}>
+              Marker Pack &amp; Overlay Data Backups
+            </h2>
+            <p className="card-desc" style={{ marginTop: 4 }}>
+              Safe zip backups of <span className="mono">POIs/</span> &amp;{" "}
+              <span className="mono">UI/</span> (GW2TacO) or{" "}
+              <span className="mono">markers/</span> &amp;{" "}
+              <span className="mono">Settings/</span> (Blish HUD).
+            </p>
+          </div>
+          <div className="row-gap">
+            {(["gw2taco", "blish-hud"] as const).map((ovId) => {
+              const ovInstalled = overlays.some(
+                (a) => a.manifest.id === ovId && a.state.installed,
+              );
+              return (
+                <button
+                  key={ovId}
+                  className="btn btn-sm"
+                  disabled={!ovInstalled || backupBusy !== null}
+                  onClick={() => void handleCreateBackup(ovId)}
+                >
+                  <Archive size={13} /> Backup{" "}
+                  {ovId === "gw2taco" ? "GW2TacO" : "Blish HUD"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {markerBackups.length === 0 ? (
+          <p className="card-desc">No marker pack backups saved yet.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Overlay</th>
+                <th>Backup File</th>
+                <th>Files</th>
+                <th>Size</th>
+                <th>Created</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {markerBackups.map((b) => (
+                <tr key={b.id}>
+                  <td>
+                    <span className="badge badge-info">{b.addonId}</span>
+                  </td>
+                  <td className="mono">{b.fileName}</td>
+                  <td>{b.fileCount}</td>
+                  <td className="mono">
+                    {b.sizeBytes >= 1024 * 1024
+                      ? `${(b.sizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                      : `${Math.round(b.sizeBytes / 1024)} KB`}
+                  </td>
+                  <td className="card-desc">
+                    {new Date(b.createdAt).toLocaleString()}
+                  </td>
+                  <td>
+                    <div className="row-gap" style={{ justifyContent: "end" }}>
+                      <button
+                        className="btn btn-sm"
+                        disabled={backupBusy !== null}
+                        onClick={() => void handleRestoreBackup(b)}
+                      >
+                        <RotateCcw size={12} /> Restore
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        title="Open backup folder"
+                        onClick={() =>
+                          void window.gw2Manager.openMarkerBackupDir(b.addonId)
+                        }
+                      >
+                        <FolderOpen size={12} />
+                      </button>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        disabled={backupBusy !== null}
+                        onClick={() => void handleDeleteBackup(b)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
       <div className="card" style={{ marginTop: 18 }}>
         <div className="card-title">Intentionally Excluded / Legacy</div>

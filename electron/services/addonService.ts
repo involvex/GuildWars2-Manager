@@ -23,7 +23,7 @@ import {
 } from "./fsSafety";
 import { logService } from "./logService";
 
-const USER_AGENT = "GuildWars2-Manager/0.2";
+const USER_AGENT = "GuildWars2-Manager/0.3";
 const MAX_DOWNLOAD_RETRIES = 2;
 
 type ReleaseCacheEntry = {

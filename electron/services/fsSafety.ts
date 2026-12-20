@@ -70,10 +70,12 @@ export function extractZipSafe(
   zipPath: string,
   destinationDir: string,
   preservePatterns: string[],
+  options?: { stripSingleTopFolder?: boolean },
 ): string[] {
   const zip = new AdmZip(zipPath);
   const entries = zip.getEntries();
   const extractedFiles: string[] = [];
+  const shouldStripWrapper = options?.stripSingleTopFolder ?? true;
 
   fs.mkdirSync(destinationDir, { recursive: true });
 
@@ -89,7 +91,11 @@ export function extractZipSafe(
     topSegments.size === 1 ? (Array.from(topSegments)[0] ?? "") : "";
   const hasRootFiles = nonEmptyNames.some((name) => !name.includes("/"));
   const stripPrefix =
-    singleTop && singleTop !== "." && singleTop !== ".." && !hasRootFiles
+    shouldStripWrapper &&
+    singleTop &&
+    singleTop !== "." &&
+    singleTop !== ".." &&
+    !hasRootFiles
       ? `${singleTop}/`
       : "";
 

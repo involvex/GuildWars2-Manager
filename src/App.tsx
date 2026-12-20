@@ -210,7 +210,7 @@ export default function App() {
               ))}
             </div>
           )}
-          <span>v0.2.0</span>
+          <span>v0.3.0</span>
         </div>
       </aside>
 

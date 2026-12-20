@@ -2,18 +2,16 @@
 
 Roadmap for **Guild Wars 2 Manager** (`electron-vite` + React 19 + TypeScript).
 
-## Now (v0.2 Verification & Smoke Test)
+## Now (v0.3 Verification & Smoke Test)
 
-- [ ] Smoke-test v0.2 desktop UI in `bun run dev` against a real GW2 client path, `F:\Games\GW2TacO`, and multi-account profiles
+- [ ] Smoke-test v0.3 features in `bun run dev` (ReShade DX11/DXVK detection, `POIs/` backup & restore, encrypted GW2 API key modal)
 
-## Later (v0.3 - Quality of Life and Packaging)
+## Later (v0.4 - Release Polish & Localization)
 
-- [ ] Optional standard DX11 ReShade (`dxgi.dll`) detection/management as the modern replacement for legacy Gw2Hook
-- [ ] Optional DXVK (DX11-to-Vulkan) profile support as the modern replacement for archived `d912pxy`
-- [ ] GW2TacO / Blish HUD marker pack management helpers (safe backup/restore for `POIs/`)
-- [ ] Optional read-only GW2 API key integration encrypted via Electron `safeStorage`
-- [ ] CI workflow and Windows NSIS installer polish / release automation
-- [ ] Optional remote addon catalog sync and localization (EN/DE/FR/ES)
+- [ ] Optional Windows NSIS release workflow (tag-triggered artifact upload / code signing when cert is available)
+- [ ] Optional remote addon catalog sync with signature verification
+- [ ] UI localization (EN/DE/FR/ES)
+- [ ] Optional ReShade/DXVK guided documentation links and profile import/export helpers
 
 ## Done
 
@@ -31,3 +29,7 @@ Roadmap for **Guild Wars 2 Manager** (`electron-vite` + React 19 + TypeScript).
 - [x] v0.2: Per-account `GFXSettings.xml` profiles, account file health indicators, and `Local.dat` template copy workflow
 - [x] v0.2: GitHub API ETag caching (`If-None-Match` / `304`), download retries, `AbortController` cancel, and checksum verification badges
 - [x] v0.2: Diagnostics page (runtime info, live processes, mutex status, DLL SHA-256 inspector, sanitized bundle export)
+- [x] v0.3: Standard DX11 ReShade (`dxgi.dll`) & DXVK (`dxvk.conf` / `.dxvk-cache`) detection and safe `dxgi.dll` enable/disable toggle
+- [x] v0.3: GW2TacO (`POIs/`, `UI/`) & Blish HUD (`markers/`, `Settings/`) zip-slip-safe marker pack backup and restore
+- [x] v0.3: Optional per-account read-only GW2 API key integration encrypted via Electron `safeStorage`
+- [x] v0.3: GitHub Actions CI workflow (`.github/workflows/ci.yml`) and Windows NSIS installer polish (`electron-builder.json5`)

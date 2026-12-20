@@ -7,7 +7,12 @@ import {
   Search,
   ShieldAlert,
 } from "lucide-react";
-import type { AddonId, ClientConfig, OverlayAddonId } from "../shared/types";
+import type {
+  AddonId,
+  ClientConfig,
+  GraphicsProxyStatus,
+  OverlayAddonId,
+} from "../shared/types";
 
 type ClientPageProps = {
   client: ClientConfig;
@@ -35,6 +40,9 @@ export function ClientPage({
   const [overlayPaths, setOverlayPaths] = useState<
     Partial<Record<OverlayAddonId, string>>
   >({});
+  const [graphicsProxies, setGraphicsProxies] = useState<GraphicsProxyStatus[]>(
+    [],
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -70,6 +78,7 @@ export function ClientPage({
       const result = await window.gw2Manager.setClientPath(targetPath);
       setWarnings(result.warnings);
       setOverlayPaths(result.detectedOverlayPaths);
+      setGraphicsProxies(result.graphicsProxies);
       onClientUpdated(result.client, result.warnings);
       if (result.client.isValid) {
         notify("ok", `Validated GW2 client at ${result.client.installPath}`);
@@ -90,6 +99,7 @@ export function ClientPage({
       const result = await window.gw2Manager.scanClient();
       setWarnings(result.warnings);
       setOverlayPaths(result.detectedOverlayPaths);
+      setGraphicsProxies(result.graphicsProxies);
       onClientUpdated(result.client, result.warnings);
       notify("ok", "Client folder rescanned.");
     } finally {
@@ -107,6 +117,27 @@ export function ClientPage({
       setBusy(false);
     }
   };
+
+  const handleToggleDxgi = async (nextEnabled: boolean) => {
+    setBusy(true);
+    try {
+      const res = await window.gw2Manager.toggleDxgiProxy(nextEnabled);
+      notify(res.ok ? "ok" : "err", res.message);
+      await handleRescan();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (client.isValid) {
+      void window.gw2Manager.scanClient().then((res) => {
+        setWarnings(res.warnings);
+        setOverlayPaths(res.detectedOverlayPaths);
+        setGraphicsProxies(res.graphicsProxies);
+      });
+    }
+  }, [client.isValid]);
 
   const hasLegacyD3d9 = client.detectedFiles.some(
     (f) => f.role === "legacy-d3d9",
@@ -255,6 +286,66 @@ export function ClientPage({
                 <Link2 size={13} /> Link {id}:{" "}
                 <span className="mono">{dir}</span>
               </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {graphicsProxies.length > 0 && (
+        <div className="card">
+          <h2 className="card-title">Graphics Proxies (DX11 Modern)</h2>
+          <p className="card-desc" style={{ marginBottom: 10 }}>
+            Detection for modern DX11 replacements of legacy{" "}
+            <span className="mono">Gw2Hook</span> and{" "}
+            <span className="mono">d912pxy</span>.
+          </p>
+          <div className="grid-2">
+            {graphicsProxies.map((proxy) => (
+              <div
+                key={proxy.id}
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  padding: 12,
+                }}
+              >
+                <div className="row-between" style={{ marginBottom: 6 }}>
+                  <strong style={{ fontSize: 13 }}>{proxy.name}</strong>
+                  <span
+                    className={`badge ${proxy.detected ? (proxy.enabled ? "badge-ok" : "badge-warn") : "badge-muted"}`}
+                  >
+                    {proxy.detected
+                      ? proxy.enabled
+                        ? "Active"
+                        : "Paused"
+                      : "Not Detected"}
+                  </span>
+                </div>
+                <p className="card-desc" style={{ marginBottom: 6 }}>
+                  {proxy.note}
+                </p>
+                {proxy.files.length > 0 && (
+                  <div
+                    className="mono"
+                    style={{
+                      fontSize: 11,
+                      color: "var(--text-dim)",
+                      marginBottom: 8,
+                    }}
+                  >
+                    {proxy.files.join(" · ")}
+                  </div>
+                )}
+                {proxy.id === "reshade-dx11" && proxy.detected && (
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => void handleToggleDxgi(!proxy.enabled)}
+                  >
+                    {proxy.enabled ? "Disable dxgi.dll" : "Enable dxgi.dll"}
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>

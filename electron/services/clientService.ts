@@ -7,9 +7,11 @@ import type {
   ClientScanResult,
   DetectedFileEntry,
   DetectedFileRole,
+  GraphicsProxyStatus,
   OverlayAddonId,
 } from "../../src/shared/types";
 import { configService } from "./configService";
+import { isImageRunning } from "./fsSafety";
 import { logService } from "./logService";
 
 const execFileAsync = promisify(execFile);
@@ -68,7 +70,25 @@ function classifyFile(
   if (lower === "dxgi.dll") {
     return {
       role: "reshade-or-dxgi",
-      note: "DXGI proxy DLL (typically ReShade or addon loader component)",
+      note: "DXGI proxy DLL (typically ReShade DX11 or addon loader component)",
+    };
+  }
+  if (lower === "dxgi.dll.disabled") {
+    return {
+      role: "reshade-or-dxgi",
+      note: "Disabled DXGI proxy DLL (ReShade DX11 paused)",
+    };
+  }
+  if (lower === "reshade.ini") {
+    return {
+      role: "reshade-or-dxgi",
+      note: "ReShade configuration file",
+    };
+  }
+  if (lower === "dxvk.conf") {
+    return {
+      role: "reshade-or-dxgi",
+      note: "DXVK (DX11-to-Vulkan) configuration file",
     };
   }
   if (lower === "d3d9.dll") {
@@ -154,6 +174,74 @@ export function detectOverlayPaths(): Partial<Record<OverlayAddonId, string>> {
   return found;
 }
 
+export function detectGraphicsProxies(
+  installPath: string,
+  binFolder: string,
+): GraphicsProxyStatus[] {
+  const check = (rel: string) => fs.existsSync(path.join(installPath, rel));
+  const dxgiActive = check("dxgi.dll");
+  const dxgiDisabled = check("dxgi.dll.disabled");
+  const reshadeIni = check("ReShade.ini");
+  const reshadeShaders = check("reshade-shaders");
+  const reshadeLog = check("ReShade.log");
+  const reshadeBin = check(path.join(binFolder, "dxgi.dll"));
+
+  const reshadeFiles: string[] = [];
+  if (dxgiActive) reshadeFiles.push("dxgi.dll");
+  if (dxgiDisabled) reshadeFiles.push("dxgi.dll.disabled");
+  if (reshadeIni) reshadeFiles.push("ReShade.ini");
+  if (reshadeShaders) reshadeFiles.push("reshade-shaders/");
+  if (reshadeLog) reshadeFiles.push("ReShade.log");
+  if (reshadeBin) reshadeFiles.push(`${binFolder}/dxgi.dll`);
+
+  const reshadeDetected =
+    reshadeIni || reshadeShaders || reshadeLog || dxgiActive || dxgiDisabled;
+
+  const dxvkConf = check("dxvk.conf");
+  const dxvkCache = fs
+    .readdirSync(installPath)
+    .some((name) => name.toLowerCase().endsWith(".dxvk-cache"));
+  const dxvkLog = fs
+    .readdirSync(installPath)
+    .some(
+      (name) =>
+        name.toLowerCase().includes("d3d11.log") ||
+        name.toLowerCase().includes("dxvk"),
+    );
+
+  const dxvkFiles: string[] = [];
+  if (dxvkConf) dxvkFiles.push("dxvk.conf");
+  if (dxvkCache) dxvkFiles.push("*.dxvk-cache");
+  if (dxvkLog) dxvkFiles.push("dxvk/d3d11 log");
+
+  const dxvkDetected = dxvkConf || dxvkCache;
+
+  return [
+    {
+      id: "reshade-dx11",
+      name: "ReShade (DX11)",
+      detected: reshadeDetected,
+      enabled: dxgiActive,
+      files: reshadeFiles,
+      note: reshadeDetected
+        ? dxgiActive
+          ? "Modern DX11 replacement for legacy Gw2Hook. Toggle dxgi.dll to troubleshoot crashes."
+          : "ReShade config/disabled dxgi.dll found. Re-enable dxgi.dll to activate."
+        : "Not detected. Standard ReShade DX11 uses dxgi.dll next to Gw2-64.exe.",
+    },
+    {
+      id: "dxvk",
+      name: "DXVK (DX11 → Vulkan)",
+      detected: dxvkDetected,
+      enabled: dxvkDetected && check("d3d11.dll"),
+      files: dxvkFiles,
+      note: dxvkDetected
+        ? "Modern Vulkan translation layer replacing archived d912pxy. Chainload via Nexus d3d11_chainload.dll when using Nexus."
+        : "Not detected. Optional DXVK configs use dxvk.conf and Vulkan shader caches.",
+    },
+  ];
+}
+
 export const clientService = {
   async detectCandidates(): Promise<{
     candidates: string[];
@@ -214,6 +302,7 @@ export const clientService = {
         client,
         warnings,
         detectedOverlayPaths: detectOverlayPaths(),
+        graphicsProxies: [],
       };
     }
 
@@ -238,6 +327,9 @@ export const clientService = {
       "d3d11.dll",
       "d3d11_chainload.dll",
       "dxgi.dll",
+      "dxgi.dll.disabled",
+      "ReShade.ini",
+      "dxvk.conf",
       "d3d9.dll",
       path.join(binFolder, "d3d9.dll"),
       path.join(binFolder, "dxgi.dll"),
@@ -284,11 +376,73 @@ export const clientService = {
       `Scanned GW2 path "${installPath}" (valid=${isValid}, files=${detectedFiles.length})`,
     );
 
+    const graphicsProxies = isValid
+      ? detectGraphicsProxies(installPath, binFolder)
+      : [];
+
     return {
       client,
       warnings,
       detectedOverlayPaths: detectOverlayPaths(),
+      graphicsProxies,
     };
+  },
+
+  async toggleDxgiProxy(
+    enabled: boolean,
+  ): Promise<{ ok: boolean; message: string }> {
+    const config = configService.load();
+    const { installPath, exeName, isValid } = config.client;
+    if (!installPath || !isValid) {
+      return {
+        ok: false,
+        message: "Configure a valid GW2 install path first.",
+      };
+    }
+
+    if (await isImageRunning(exeName)) {
+      return {
+        ok: false,
+        message: "Close Guild Wars 2 before toggling dxgi.dll.",
+      };
+    }
+
+    const activePath = path.join(installPath, "dxgi.dll");
+    const disabledPath = path.join(installPath, "dxgi.dll.disabled");
+
+    try {
+      if (enabled) {
+        if (fs.existsSync(activePath)) {
+          return { ok: true, message: "dxgi.dll is already enabled." };
+        }
+        if (!fs.existsSync(disabledPath)) {
+          return {
+            ok: false,
+            message: "No dxgi.dll.disabled file found to re-enable.",
+          };
+        }
+        fs.renameSync(disabledPath, activePath);
+        logService.info("client", "Re-enabled dxgi.dll proxy");
+        return { ok: true, message: "Re-enabled dxgi.dll proxy." };
+      }
+
+      if (!fs.existsSync(activePath)) {
+        return { ok: true, message: "No active dxgi.dll proxy found." };
+      }
+      if (fs.existsSync(disabledPath)) {
+        return {
+          ok: false,
+          message:
+            "Both dxgi.dll and dxgi.dll.disabled exist. Rename one manually before toggling.",
+        };
+      }
+      fs.renameSync(activePath, disabledPath);
+      logService.info("client", "Disabled dxgi.dll -> dxgi.dll.disabled");
+      return { ok: true, message: "Disabled dxgi.dll -> dxgi.dll.disabled." };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, message: `Failed toggling dxgi.dll: ${message}` };
+    }
   },
 
   backupLegacyD3d9(): { ok: boolean; message: string } {

@@ -216,10 +216,44 @@ export type LaunchResult = {
   warnings: string[];
 };
 
+export type GraphicsProxyId = "reshade-dx11" | "dxvk";
+
+export type GraphicsProxyStatus = {
+  id: GraphicsProxyId;
+  name: string;
+  detected: boolean;
+  enabled: boolean;
+  files: string[];
+  note: string;
+};
+
 export type ClientScanResult = {
   client: ClientConfig;
   warnings: string[];
   detectedOverlayPaths: Partial<Record<OverlayAddonId, string>>;
+  graphicsProxies: GraphicsProxyStatus[];
+};
+
+export type MarkerBackupEntry = {
+  id: string;
+  addonId: OverlayAddonId;
+  fileName: string;
+  filePath: string;
+  createdAt: string;
+  sizeBytes: number;
+  fileCount: number;
+};
+
+export type Gw2ApiAccountSummary = {
+  accountId: string;
+  hasKey: boolean;
+  encryptionAvailable: boolean;
+  gw2Name: string | null;
+  worldId: number | null;
+  created: string | null;
+  permissions: string[];
+  lastVerifiedAt: string | null;
+  error: string | null;
 };
 
 export type MigrationResult = {

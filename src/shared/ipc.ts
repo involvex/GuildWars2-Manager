@@ -8,11 +8,14 @@ import type {
   ClientScanResult,
   CreateAccountInput,
   DiagnosticsSnapshot,
+  Gw2ApiAccountSummary,
   LaunchMode,
   LaunchResult,
   LogEntry,
+  MarkerBackupEntry,
   MigrationResult,
   MutexHelperStatus,
+  OverlayAddonId,
   ProgressEvent,
   RunningProcessInfo,
   UpdateAccountInput,
@@ -29,6 +32,7 @@ export const IPC_CHANNELS = {
   clientSetPath: "client:set-path",
   clientScan: "client:scan",
   clientBackupLegacyD3d9: "client:backup-legacy-d3d9",
+  clientToggleDxgi: "client:toggle-dxgi",
 
   addonsList: "addons:list",
   addonsCheckUpdates: "addons:check-updates",
@@ -61,6 +65,17 @@ export const IPC_CHANNELS = {
   diagnosticsSnapshot: "diagnostics:snapshot",
   diagnosticsExportBundle: "diagnostics:export-bundle",
 
+  markersListBackups: "markers:list-backups",
+  markersCreateBackup: "markers:create-backup",
+  markersRestoreBackup: "markers:restore-backup",
+  markersDeleteBackup: "markers:delete-backup",
+  markersOpenBackupDir: "markers:open-backup-dir",
+
+  gw2ApiGetStatus: "gw2api:get-status",
+  gw2ApiSetKey: "gw2api:set-key",
+  gw2ApiClearKey: "gw2api:clear-key",
+  gw2ApiRefresh: "gw2api:refresh",
+
   systemOpenPath: "system:open-path",
   systemOpenExternal: "system:open-external",
   systemGetLogs: "system:get-logs",
@@ -88,6 +103,9 @@ export type Gw2ManagerApi = {
   setClientPath: (installPath: string) => Promise<ClientScanResult>;
   scanClient: () => Promise<ClientScanResult>;
   backupLegacyD3d9: () => Promise<{ ok: boolean; message: string }>;
+  toggleDxgiProxy: (
+    enabled: boolean,
+  ) => Promise<{ ok: boolean; message: string }>;
 
   listAddons: () => Promise<AddonStatusView[]>;
   checkAddonUpdates: (addonId?: AddonId) => Promise<AddonStatusView[]>;
@@ -150,6 +168,34 @@ export type Gw2ManagerApi = {
     path?: string;
     message: string;
   }>;
+
+  listMarkerBackups: (addonId?: OverlayAddonId) => Promise<MarkerBackupEntry[]>;
+  createMarkerBackup: (
+    addonId: OverlayAddonId,
+  ) => Promise<{ ok: boolean; message: string; backup?: MarkerBackupEntry }>;
+  restoreMarkerBackup: (
+    addonId: OverlayAddonId,
+    fileName: string,
+  ) => Promise<{ ok: boolean; message: string }>;
+  deleteMarkerBackup: (
+    addonId: OverlayAddonId,
+    fileName: string,
+  ) => Promise<{ ok: boolean; message: string }>;
+  openMarkerBackupDir: (addonId: OverlayAddonId) => Promise<void>;
+
+  getGw2ApiStatus: (accountId: string) => Promise<Gw2ApiAccountSummary>;
+  setGw2ApiKey: (
+    accountId: string,
+    apiKey: string,
+  ) => Promise<{
+    ok: boolean;
+    message: string;
+    summary: Gw2ApiAccountSummary;
+  }>;
+  clearGw2ApiKey: (
+    accountId: string,
+  ) => Promise<{ ok: boolean; message: string }>;
+  refreshGw2ApiAccount: (accountId: string) => Promise<Gw2ApiAccountSummary>;
 
   openPath: (targetPath: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;

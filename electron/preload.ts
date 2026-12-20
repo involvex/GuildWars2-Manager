@@ -16,6 +16,8 @@ const api: Gw2ManagerApi = {
   scanClient: () => ipcRenderer.invoke(IPC_CHANNELS.clientScan),
   backupLegacyD3d9: () =>
     ipcRenderer.invoke(IPC_CHANNELS.clientBackupLegacyD3d9),
+  toggleDxgiProxy: (enabled) =>
+    ipcRenderer.invoke(IPC_CHANNELS.clientToggleDxgi, enabled),
 
   listAddons: () => ipcRenderer.invoke(IPC_CHANNELS.addonsList),
   checkAddonUpdates: (addonId) =>
@@ -79,6 +81,26 @@ const api: Gw2ManagerApi = {
     ipcRenderer.invoke(IPC_CHANNELS.diagnosticsSnapshot),
   exportDiagnosticsBundle: () =>
     ipcRenderer.invoke(IPC_CHANNELS.diagnosticsExportBundle),
+
+  listMarkerBackups: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.markersListBackups, addonId),
+  createMarkerBackup: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.markersCreateBackup, addonId),
+  restoreMarkerBackup: (addonId, fileName) =>
+    ipcRenderer.invoke(IPC_CHANNELS.markersRestoreBackup, addonId, fileName),
+  deleteMarkerBackup: (addonId, fileName) =>
+    ipcRenderer.invoke(IPC_CHANNELS.markersDeleteBackup, addonId, fileName),
+  openMarkerBackupDir: (addonId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.markersOpenBackupDir, addonId),
+
+  getGw2ApiStatus: (accountId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gw2ApiGetStatus, accountId),
+  setGw2ApiKey: (accountId, apiKey) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gw2ApiSetKey, accountId, apiKey),
+  clearGw2ApiKey: (accountId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gw2ApiClearKey, accountId),
+  refreshGw2ApiAccount: (accountId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gw2ApiRefresh, accountId),
 
   openPath: (targetPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.systemOpenPath, targetPath),

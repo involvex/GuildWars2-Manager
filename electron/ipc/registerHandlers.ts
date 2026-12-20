@@ -13,8 +13,10 @@ import { addonService } from "../services/addonService";
 import { clientService } from "../services/clientService";
 import { configService } from "../services/configService";
 import { diagnosticsService } from "../services/diagnosticsService";
+import { gw2ApiService } from "../services/gw2ApiService";
 import { launcherService } from "../services/launcherService";
 import { logService } from "../services/logService";
+import { markerPackService } from "../services/markerPackService";
 import { mutexHelper } from "../services/mutexHelper";
 
 function openDialog(
@@ -110,6 +112,9 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.clientScan, () => clientService.scan());
   ipcMain.handle(IPC_CHANNELS.clientBackupLegacyD3d9, () =>
     clientService.backupLegacyD3d9(),
+  );
+  ipcMain.handle(IPC_CHANNELS.clientToggleDxgi, (_event, enabled: boolean) =>
+    clientService.toggleDxgiProxy(enabled),
   );
 
   ipcMain.handle(IPC_CHANNELS.addonsList, () => addonService.list());
@@ -240,6 +245,48 @@ export function registerIpcHandlers(
       message: `Diagnostics bundle exported to ${res.filePath}`,
     };
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.markersListBackups,
+    (_event, addonId?: OverlayAddonId) =>
+      markerPackService.listBackups(addonId),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.markersCreateBackup,
+    (_event, addonId: OverlayAddonId) =>
+      markerPackService.createBackup(addonId),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.markersRestoreBackup,
+    (_event, addonId: OverlayAddonId, fileName: string) =>
+      markerPackService.restoreBackup(addonId, fileName),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.markersDeleteBackup,
+    (_event, addonId: OverlayAddonId, fileName: string) =>
+      markerPackService.deleteBackup(addonId, fileName),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.markersOpenBackupDir,
+    async (_event, addonId: OverlayAddonId) => {
+      await shell.openPath(markerPackService.getBackupDir(addonId));
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.gw2ApiGetStatus, (_event, accountId: string) =>
+    gw2ApiService.getStatus(accountId),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.gw2ApiSetKey,
+    (_event, accountId: string, apiKey: string) =>
+      gw2ApiService.setKey(accountId, apiKey),
+  );
+  ipcMain.handle(IPC_CHANNELS.gw2ApiClearKey, (_event, accountId: string) =>
+    gw2ApiService.clearKey(accountId),
+  );
+  ipcMain.handle(IPC_CHANNELS.gw2ApiRefresh, (_event, accountId: string) =>
+    gw2ApiService.refreshAccount(accountId),
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.systemOpenPath,
